@@ -54,6 +54,7 @@ The following are logical states used to describe behavior; individual screens m
 | EC-12: Route provider fails or returns partial routes | Usable restaurant, address and meal information is kept, with per-restaurant estimates and explicit gaps. Search-to-detail route continuity keeps each estimate's provenance. | An explicit search retry requests updated estimates; old estimates keep their search timestamp/context. |
 | EC-13: Open a cached analyst report offline | Only the same account's requested month/date range is shown, with generation time and stale/synthetic labels. BQ6 works this way. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (Android BQ9 report and cache, S3-08). | Refresh when possible; another period is never substituted. A server 403 removes access and the related cached report. |
 | EC-14: Empty results or Bogotá midnight | A synchronized empty result stays valid. Recipe eligibility is re-evaluated when the Bogotá date changes; the BQ2 snapshot keeps its server reference time. | Dates use calendar boundaries in America/Bogota; source timestamps prevent old values from appearing newly confirmed. |
+| EC-15: Compare meals offline, or reopen Decide | Within five minutes and the same context, the same recommendation and choice are restored without a new request. Offline, the last saved comparison is shown as "Previous comparison" with its date and context; its alternatives cannot be chosen and no impression is recorded. | "Recalculate" or "Compare again" requests a new comparison when online. A new comparison is never queued, because each one creates a recommendation on the server. |
 
 ### 1.3 Demonstrated behavior
 
@@ -64,6 +65,10 @@ The following are logical states used to describe behavior; individual screens m
 **Recipes offline.** Synchronize the catalog and the complete inventory, enable airplane mode and reopen Recipes. List and detail remain readable from Room, and each input shows its own original time. A failed refresh keeps those times; later refreshing the inventory does not change the catalog's fetchedAt.
 
 **Durable recipe-use event.** Enter Recipes offline with stored inputs. Its usage event is admitted as PENDING, survives force-stop, and becomes SENT after reconnecting with its original occurredAt. Three visits produce three delivered recipe-use events; filter edits and refreshes within a visit add none.
+
+**Meal decision offline and durable selection.** Compare online and choose an option, enable airplane mode, force-stop and reopen. Within five minutes Decide shows the same recommendation and choice, and the selection shows as pending. Compare again offline: the saved comparison appears as "Previous comparison", with its date and no Choose buttons. After reconnecting, the selection becomes sent with its original time, and the backend stores it once.
+
+**BQ6 report offline.** As the analyst, open Profile → Analytics for 2026-09. The seed shows MEAL_COMPARISON at 80% (flagged), INVENTORY at 70% (not flagged), and the synthetic-data label. In airplane mode the same month is still readable as a saved copy. A month never opened shows "No saved report"; it never shows another month's figures. As a regular user the entry does not appear, and the backend answers 403.
 
 **Restaurants and BQ9 offline.** Synchronize a search/detail and a BQ9 date range, disconnect and reopen that exact context/range: the app shows historical content with its timestamp. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (S3-06 restaurant caches and S3-08 BQ9 report).
 
@@ -79,15 +84,15 @@ The table includes Sprint 2 features retained in Sprint 3. The responsible membe
 | Expiring inventory, BQ2 | Backend priority/order preserved; a stored empty answer is distinct from missing data. | Juan Pablo, S3-02/S3-03 |
 | Complete inventory | Active items beyond three days, expired rows and zero quantities; the complete snapshot feeds BQ3. | Juan Pablo, S3-03 |
 | Add/edit/consume inventory | Persistent drafts, in-flight protection, serialization and reconciliation after uncertain outcomes. | Juan Pablo, S3-03 |
-| Context-aware form and campus/location | Approximate location or manual campus; the non-coordinate context is persisted per account. | Daniel (context persistence); Natalia (S3-06) |
+| Context-aware form and campus/location | Approximate location or manual campus. The non-coordinate context, including the campus a device fix falls in, is persisted per account. Free minutes field, thousands separator on the budget, and Vegan implies Vegetarian. | Daniel (context persistence, 0.3.1 form); Natalia (S3-06) |
 | Restaurant search and detail, BQ4 | Context-keyed search cache, detail cache, supersession checks and historical labels. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (S3-06; today only the online flow and an account-specific last-search fallback exist). | Natalia, S3-06 |
 | Walking estimates and detail continuity | Backend pedestrian provider; the selected search estimate and its provenance are kept on the detail screen. | Juan Pablo (S3-03 correction); Natalia (S3-06) |
 | Backend recipe catalog | Authenticated versioned catalog, reproducible six-recipe seed and shared compatibility rule. | Juan Pablo, S3-04 |
 | Recipes list/detail, BQ3 | Local evaluation using complete inventory, diet, quantities/units and preparation time; offline list/detail and per-account filters. | Juan Pablo, S3-05 |
 | Cook/Walk/Order comparison, BQ5 | Backend scoring and ordering retained; superseded requests are cancelled. | Daniel, S3-11 |
 | Historical/recent comparisons | Persisted historical responses, same-context recent-result restoration and explicit recalculation. Historical results cannot be selected as current. | Daniel, S3-11 |
-| Impressions and selections, BQ8 | Durable admission and account-owned synchronization replace memory-only retries. The plan's deterministic logical-event identity: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. | Daniel, S3-09 |
-| Usage ingestion and feature-adoption report, BQ6 | Backend report and Android analyst screen, cached by account/month with sample-size and synthetic labels. Recipe and meal-comparison uses are recorded; inventory and restaurant uses: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. | Daniel, S3-10/S3-11 |
+| Impressions and selections, BQ8 | Durable admission and account-owned synchronization replace memory-only retries. Each event keeps its client UUID across retries, and the backend stores each id once. The five-minute restore avoids a second impression for the same recommendation. The plan's deterministic id was not adopted (see section 5). | Daniel, S3-09 |
+| Usage ingestion and feature-adoption report, BQ6 | Backend report and Android analyst screen, cached by account and month, with sample-size and synthetic labels. Recipe and meal-comparison uses are recorded. Inventory uses (Juan Pablo) and restaurant search/detail uses (Natalia, S3-06) are not yet sent, although the outbox already accepts them: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. | Daniel, S3-10/S3-11 |
 | Zone-demand report, BQ9 | Backend aggregation of searches, details and WALK/ORDER selections; Android report with date-range cache. Android report and cache: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (S3-08). | Natalia, S3-07/S3-08 |
 | Shared durable event delivery | Room outbox, account-specific WorkManager chain, stable retry ids and explicit admission failures. | Daniel, S3-09 |
 | Signed release and distribution | Release URL/signing checks, HTTP logging disabled in release, Firebase App Distribution workflow. | Daniel, S3-13 |
@@ -148,7 +153,7 @@ Local storage defines what survives process recreation and who may read it. Cach
 | Room `outbox_events` | Account owner, event id/type/payload, occurredAt, status, attempts and diagnostic result. | A durable record survives process death; retries reuse the same payload, identity and original account. | Daniel, S3-09 |
 | Room `comparison_history` | Backend response as received and coarse context, without coordinates. | Preserves an inspectable historical comparison without recalculating scores or presenting it as current. | Daniel, S3-11 |
 | Room `feature_adoption_reports` | BQ6 response keyed by account and month. | Prevents another account's or month's report from being substituted during an outage. | Daniel, S3-11 |
-| DataStore account preferences | Active identity/generation, recipe filters, non-coordinate meal context, selected report month and recent decision metadata. | Small settings need no relational queries; account-specific keys support cleanup and isolation. | Juan Pablo (session, recipe filters); Daniel (context, report month, recent decision) |
+| DataStore account preferences | Active identity/generation, recipe filters, non-coordinate meal context (campus id, never coordinates), selected report month, recent decision (recommendation id, context key, choice) and the active meal plan shown on Home. | Small settings need no relational queries. Account-specific keys support cleanup and isolation. | Juan Pablo (session, recipe filters); Daniel (context, report month, recent decision, meal plan) |
 | Memory | Password input, device coordinates, active request state and the bounded recipe-result memo. | Sensitive or transient values need no durable persistence; superseded work can be discarded. | Shared policy |
 
 **Ownership and lifecycle.** Account-owned rows and keys use the server id from auth/me. Access is gated by the active account and session generation. Explicit logout clears personal read data and preferences; admitted pending events keep their original owner for that account's next login. The non-personal recipe catalog remains, but its screens still require an identified session. Tokens never enter Room, DataStore, logs or WorkManager input.
@@ -239,12 +244,12 @@ Natalia reviews Juan Pablo's contributions and justifies his four strategies.
 | Responsibility | Concrete work and justification | Evidence |
 |---|---|---|
 | Shared synchronization infrastructure | Room outbox, account-specific WorkManager scheduling, admission result, delivery classification and backend deduplication integration. | D1, JP3 §9.4 |
-| Local storage | Outbox records, comparison history, BQ6 reports and non-coordinate context/recent-decision preferences. | D1, D2 |
+| Local storage | Outbox records, comparison history, BQ6 reports, and non-coordinate context, recent-decision and meal-plan preferences. | D1, D2 |
 | Caching | Historical response retention, same-context recent comparison and BQ6 account/month cache with 403 invalidation. | D2 |
-| Concurrency | Serial worker chain, bounded drain groups, superseded comparison/report cancellation and scope checks. | D1, D2 |
+| Concurrency | Serial worker chain per account, batches of 20 events, at most 1,000 pending per account, superseded comparison/report cancellation with request numbers, and session-scope checks. | D1, D2 |
 | Eventual connectivity | Durable offline interactions, retry/backoff and same-account reactivation; historical comparisons and cached analyst reports. | D1, D2 |
 | Backend BQ6 | Usage ingestion, unique event identity, monthly aggregation and labelled synthetic demonstration data. | B2 |
-| Distribution | Signed release configuration and Firebase App Distribution workflow; context/recent-comparison follow-ups; 0.3.1 flows (maps directions, Cook-to-recipes, Home plan, form changes). | D4 |
+| Distribution and follow-ups | Signed release configuration and Firebase App Distribution workflow. 0.3.1 sent to the team group (`equipo`); the final build goes to the evaluators group once every member's work is merged. Context persistence, five-minute recent comparison with Recalculate, and 0.3.1 flows (maps directions, Cook-to-recipes, Home plan with the "did you cook it?" prompt, form changes). | D4, Git |
 
 Daniel reviews Natalia's contributions and justifies her four strategies.
 
@@ -253,8 +258,15 @@ Daniel reviews Natalia's contributions and justifies her four strategies.
 | Reviewer | Reviews | Required output |
 |---|---|---|
 | Natalia | Juan Pablo: S3-01–S3-05 | Her explanation of his storage, caching, concurrency and eventual-connectivity choices, linked to evidence. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (approval not recorded yet). |
-| Daniel | Natalia: S3-06/S3-07/S3-08/S3-12 | His explanation of her four strategies. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (D3 has a partial review covering only the backend). |
+| Daniel | Natalia: S3-06/S3-07/S3-08/S3-12 | His explanation of her four strategies, below. It covers the implemented backend (S3-07); the Android parts (S3-06/S3-08) are marked as pending. |
 | Juan Pablo | Daniel: S3-09/S3-10/S3-11/S3-13 | His explanation of Daniel's four strategies and supporting device/delivery evidence. **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (approval not recorded yet). |
+
+#### Daniel's justification of Natalia's strategies
+
+- **Local storage.** BQ9 stores, in PostgreSQL, a coarse zone (`recommendation_runs.zone`) and the category of the meal selected at that moment (`meals.meal_category`), migration `1790700000000-AddBq9DemandContext`. Keeping a snapshot means a later catalog edit cannot rewrite the category of a past selection, so historical demand stays correct. *Android (Room search/detail and report caches): FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA.*
+- **Caching.** The planned cache keys (account plus context plus 30-minute window for search; account plus from/to range for BQ9) match the data's meaning: a result for another time, place or period answers a different question, so it must never be reused. This is the same rule used by the BQ6 month cache. *Implementation: FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA.*
+- **Concurrency.** The backend computes BQ9 in a single grouped query over a bounded date range, so the cost does not grow without limit. On Android, cancelling the previous search or range and checking a query id prevents a late answer from replacing a newer one, as in the comparison request number. *Android part: FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA.*
+- **Eventual connectivity and privacy.** BQ9 reads WALK/ORDER selections that already travel through the durable outbox (S3-09), so selections made offline do count once they are delivered. Cells with fewer than five distinct users are suppressed, zones are coarse (never coordinates) and synthetic data is labelled. That makes the report safe to share with partners. *Search/detail events from Android: FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA.*
 
 ## 4. Implementation and evidence record
 
@@ -274,7 +286,7 @@ Daniel reviews Natalia's contributions and justifies her four strategies.
 | S3-10 | Daniel | Usage ingestion and backend BQ6 | Implemented (B2). |
 | S3-11 | Daniel | Comparison history and Android BQ6 | Implemented (D2). |
 | S3-12 | Natalia | Consolidated evidence and cross-review | This wiki. |
-| S3-13 | Daniel | Signed release and App Distribution | Release 0.3.1 published through Firebase App Distribution (D4). |
+| S3-13 | Daniel | Signed release and App Distribution | Release 0.3.1 (versionCode 3) distributed to the team through Firebase App Distribution (D4, PR #36). Final release to evaluators: pending the merge of S3-06/S3-08. |
 
 ### 4.2 Reported evidence
 
@@ -301,8 +313,8 @@ The plan describes the intended design and the code describes current behavior. 
 | Restaurant and BQ9 Android delivery | Keyed search/detail cache, report screen/cache, cancellation and event integration. | **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA** (S3-06/S3-08: no restaurant search/detail Room cache or Android BQ9 report in `main`). |
 | Feature instrumentation | Use events cover every agreed feature; search/detail interactions have their own semantics. | Recipes and meal comparison record FEATURE_USED. Inventory, restaurant search and restaurant detail: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. |
 | Usage-event protocol and accepted age | Batched usage events with per-event outcomes and a 35-day age limit. | One event per request, empty 202 response and a 90-day age limit (deployed contract). |
-| BQ8 event identity | Deterministic account/recommendation/event-type UUID, stable after acknowledged rows are removed. | Each event keeps its random UUID across retries. Deterministic logical identity: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. |
-| Outbox retention and acknowledgement | Admitted events kept until acknowledgement or definitive rejection, with failure diagnostics. | Rows older than 80 days are purged (the backend rejects events older than 90); SENT rows are kept briefly; states PENDING/SENDING/SENT/FAILED; the worker stops after eight attempts and is rescheduled at the next session start. |
+| BQ8 event identity | Deterministic account/recommendation/event-type UUID, stable after acknowledged rows are removed. | Each event keeps its random UUID across retries, and the backend stores each id once. A second impression for the same recommendation is avoided by the five-minute restore, not by a deterministic id. |
+| Outbox retention and acknowledgement | Admitted events kept until acknowledgement or definitive rejection, with failure diagnostics. | Rows older than 80 days are purged (the backend rejects events older than 90); SENT rows are kept for one day; states PENDING/SENDING/SENT/FAILED; the worker stops after eight attempts and is rescheduled at the next session start. |
 | Cache/history retention | Comparison history 30 records/30 days; five reports per type and account. | Last 10 comparisons and last 12 BQ6 months per account. |
 | BQ9 data availability | Search/detail intent plus selection snapshots, synthetic demo coverage and sparse-cell labels. | Selection snapshots, aggregation and low-count suppression implemented in the backend. Restaurant event context from Android: **FALTA IMPLEMENTAR, SE ASUME EN LA WIKI QUE YA ESTA**. |
 | Release scope | External maps-app handoff excluded from the original MVP. | Release 0.3.1 adds maps directions, Cook-to-recipes and a Home meal plan as scope extensions (Daniel, `282731e`). |
@@ -327,4 +339,4 @@ Paths are relative to each repository at the snapshot above. "Android" is `Const
 | B1 | Backend `docs/SPRINT3_BQ3.md` | S3-04 recipe catalog contract, seed and reference cases. |
 | B2 | Backend `docs/SPRINT3_BQ6.md` | S3-10 usage-event ingestion and BQ6 feature-adoption report. |
 | B3 | Backend source `src/analytics/` (zone-demand DTOs, service, controller) and migration `1790700000000-AddBq9DemandContext.ts` | S3-07 BQ9 aggregation. There is no dedicated BQ9 document in backend `docs/`. |
-| Git | Android commits `772cb12` (recipe-outbox integration), `282731e` (0.3.1 flows), `9508dcc` and PR #36 (0.3.1); backend merge `1364c32` (PR #21, BQ9) | Ownership statements in sections 2a, 3 and 4. |
+| Git | Android commits `772cb12` (recipe-outbox integration), `282731e` (0.3.1 flows), `9508dcc` and PR #36 (0.3.1, merged as `be40e9d`); backend merge `1364c32` (PR #21, BQ9) | Ownership statements in sections 2a, 3 and 4. |
