@@ -2,7 +2,6 @@
 
 CampusMeal helps students decide whether to cook, walk to a restaurant or order food using their inventory and meal context. Sprint 3 extends the Kotlin/Compose Android app and the shared NestJS/PostgreSQL backend with persistent local data, recovery from connectivity interruptions and additional business questions.
 
-**Snapshot (2026-10-30).** Android `main` at `be40e9d` (release 0.3.1, `versionCode 3`, Room schema v7); backend `main` at `1364c32`. Section 6 lists the sources cited as P, JP, D and B.
 
 ## Contents
 
